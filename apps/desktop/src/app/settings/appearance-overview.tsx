@@ -49,19 +49,17 @@ export function AppearanceOverview({ advanced, search }: AppearanceOverviewProps
   const artworkChoice = useStore($artworkChoice)
   const advancedRef = useRef<HTMLDetailsElement>(null)
   const pendingSetting = useSettingDeepLink('config:appearance')
-  // Saved general-setting links must reveal their target before highlighting it.
+  // A deep link to a row this page folds into Advanced must reveal the card
+  // before the shared highlight scrolls to it. Ask the DOM where the row
+  // actually landed instead of keeping a list of every overview row here.
   useEffect(() => {
-    if (
-      pendingSetting &&
-      pendingSetting !== ids.theme &&
-      pendingSetting !== ids.simplifiedAgents &&
-      pendingSetting !== ids.language &&
-      pendingSetting !== ids.tips &&
-      pendingSetting !== ids.tours &&
-      pendingSetting !== ids.artwork &&
-      pendingSetting !== ids.chatTextScale &&
-      advancedRef.current
-    ) {
+    if (!pendingSetting || !advancedRef.current) {
+      return
+    }
+
+    const target = document.getElementById(settingElementId(pendingSetting))
+
+    if (target && advancedRef.current.contains(target)) {
       advancedRef.current.open = true
     }
   }, [pendingSetting])

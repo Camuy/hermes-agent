@@ -1,8 +1,7 @@
 import { useStore } from '@nanostores/react'
 import { useQuery } from '@tanstack/react-query'
 import type { ChangeEvent, ReactNode } from 'react'
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -83,7 +82,7 @@ import {
 import { useSettingsPagesCopy } from './settings-pages-copy'
 import type { SettingsSearchEntry } from './settings-search'
 import { SharedMetricsSettings } from './shared-metrics-settings'
-import { openEnclosingDisclosures } from './use-deep-link-highlight'
+import { useDeepLinkHighlight } from './use-deep-link-highlight'
 import { useSettingDeepLink } from './use-setting-deep-link'
 
 const VOICE_MODE_LABELS = { chained: 'Chained', 'gpt-live': 'GPT-Live' }
@@ -466,53 +465,35 @@ function ConfigSettingsInner({
   const { showModelSettings, showDesktopSettings, showAttachments, portalSafety, showSharedMetrics } =
     useConfigSectionVisibility({ activeSectionId, agentModel, subpage, hasOwner: Boolean(owner) })
 
-  // Deep-link target from the command palette (?field=<key>): scroll the row
-  // into view and flash it, then drop the param so it doesn't re-fire.
-  const [searchParams, setSearchParams] = useSearchParams()
-  const targetField = searchParams.get('field')
-
   useSettingDeepLink(
     `config:${activeSectionId}`,
     page => (compactAgent && activeSectionId !== 'advanced') || subpage === undefined || page === subpage
   )
 
-  useEffect(() => {
-    if (!targetField || !config || !schema) {
-      return
-    }
+  // Deep-link target from the command palette (?field=<key>): the row can be
+  // inside a folded disclosure, on another sub-page the route is switching to,
+  // or not mounted until the config record lands. The shared highlight hook
+  // polls, opens every enclosing disclosure, scrolls, flashes, then drops the
+  // param — so it no longer depends on the row existing in the first render.
+  const fieldElementId = useCallback(
+    (field: string) =>
+      `setting-field-${field === DELEGATION_ROUTE_COMPANION_KEY ? 'delegation.model' : field}`,
+    []
+  )
+  const fieldReady = useCallback(
+    (field: string) => {
+      if (!config || !schema) {
+        return false
+      }
 
-    const element = document.getElementById(
-      `setting-field-${targetField === DELEGATION_ROUTE_COMPANION_KEY ? 'delegation.model' : targetField}`
-    )
+      const targetSubpage = configSubpageForField(activeSectionId, field)
 
-    if (!element) {
-      return
-    }
+      return targetSubpage === undefined || subpage === undefined || targetSubpage === subpage
+    },
+    [activeSectionId, config, schema, subpage]
+  )
 
-    openEnclosingDisclosures(element)
-    element.scrollIntoView({ behavior: 'smooth', block: 'center' })
-
-    if (!element.hasAttribute('tabindex')) {
-      element.tabIndex = -1
-    }
-
-    element.focus({ preventScroll: true })
-    element.classList.add('setting-field-highlight')
-
-    const timeout = window.setTimeout(() => element.classList.remove('setting-field-highlight'), 1600)
-
-    setSearchParams(
-      previous => {
-        const next = new URLSearchParams(previous)
-        next.delete('field')
-
-        return next
-      },
-      { replace: true }
-    )
-
-    return () => window.clearTimeout(timeout)
-  }, [activeSectionId, config, schema, setSearchParams, subpage, targetField])
+  useDeepLinkHighlight({ elementId: fieldElementId, param: 'field', ready: fieldReady })
 
   function handleImport(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]

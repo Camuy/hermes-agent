@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { I18nProvider } from '@/i18n'
 import { $commandPaletteOpen, $commandPalettePage, $commandPaletteSeed } from '@/store/command-palette'
@@ -74,3 +74,84 @@ describe('Keyboard Shortcuts page search', () => {
     expect(screen.getByText('Open settings')).toBeTruthy()
   })
 })
+
+describe('Keyboard Shortcuts search and the folded disclosures', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  function installBridge() {
+    const hud = {
+      getSettings: vi.fn().mockResolvedValue({ enabled: false, state: 'disabled' }),
+      setEnabled: vi.fn().mockResolvedValue({ enabled: false, state: 'disabled' }),
+      openPermissionSettings: vi.fn().mockResolvedValue(undefined),
+      onStatus: vi.fn(() => () => {})
+    }
+    const screenshot = {
+      getSettings: vi.fn().mockResolvedValue({ enabled: false, state: 'disabled' }),
+      setEnabled: vi.fn().mockResolvedValue({ enabled: false, state: 'disabled' }),
+      openPermissionSettings: vi.fn().mockResolvedValue(undefined),
+      onStatus: vi.fn(() => () => {})
+    }
+
+    vi.stubGlobal('hermesDesktop', { hudModifier: hud, screenshot })
+  }
+
+  it('opens the folded All shortcuts list when a binding inside it matches', () => {
+    const { container } = renderPage()
+    const field = screen.getByPlaceholderText('Search shortcuts…')
+
+    fireEvent.change(field, { target: { value: 'settings' } })
+
+    expect(screen.getByText('Open settings')).toBeTruthy()
+    expect(detailsWithSummary(container, 'All shortcuts')?.open).toBe(true)
+  })
+
+  it('finds the HUD gesture inside the folded Advanced list and opens it', () => {
+    installBridge()
+    const { container } = renderPage()
+    const field = screen.getByPlaceholderText('Search shortcuts…')
+
+    fireEvent.change(field, { target: { value: 'hud' } })
+
+    const advanced = detailsWithSummary(container, 'Advanced')
+
+    expect(advanced?.open).toBe(true)
+    expect(screen.getByText('Tap to summon HUD')).toBeTruthy()
+  })
+
+  it('finds the screenshot gesture and keyword matches inside the folded Advanced list', () => {
+    installBridge()
+    const { container } = renderPage()
+    const field = screen.getByPlaceholderText('Search shortcuts…')
+
+    fireEvent.change(field, { target: { value: 'modifier' } })
+
+    expect(detailsWithSummary(container, 'Advanced')?.open).toBe(true)
+    expect(screen.getByText('Tap to summon HUD')).toBeTruthy()
+    // The screenshot toggle's copy does not mention modifiers.
+    expect(screen.queryByRole('switch', { name: 'Screenshot shortcut' })).toBeNull()
+
+    fireEvent.change(field, { target: { value: 'screenshot' } })
+
+    expect(screen.getAllByText('Screenshot shortcut').length).toBeGreaterThan(0)
+  })
+
+  it('folds the lists back closed when the query is cleared', () => {
+    installBridge()
+    const { container } = renderPage()
+    const field = screen.getByPlaceholderText('Search shortcuts…')
+
+    fireEvent.change(field, { target: { value: 'hud' } })
+    expect(detailsWithSummary(container, 'Advanced')?.open).toBe(true)
+
+    fireEvent.change(field, { target: { value: '' } })
+
+    expect(detailsWithSummary(container, 'Advanced')?.open).toBe(false)
+    expect(detailsWithSummary(container, 'All shortcuts')?.open).toBe(false)
+  })
+})
+
+function detailsWithSummary(container: HTMLElement, summary: string) {
+  return [...container.querySelectorAll('details')].find(details =>
+    details.querySelector('summary')?.textContent?.includes(summary)
+  )
+}

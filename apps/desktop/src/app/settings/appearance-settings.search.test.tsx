@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, useLocation } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { en } from '@/i18n/en'
 import { $commandPaletteOpen, $commandPalettePage, $commandPaletteSeed } from '@/store/command-palette'
@@ -16,6 +16,7 @@ const initialChoice = $shellChoice.get()
 
 beforeEach(() => {
   $shellChoice.set(true)
+  Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() })
   $commandPaletteOpen.set(false)
   $commandPalettePage.set(null)
   $commandPaletteSeed.set(null)
@@ -29,9 +30,16 @@ afterEach(() => {
   $commandPaletteSeed.set(null)
 })
 
+function LocationProbe() {
+  const { pathname, search } = useLocation()
+
+  return <output data-testid="location">{`${pathname}${search}`}</output>
+}
+
 function renderPage(subpage: string) {
   return render(
     <MemoryRouter initialEntries={['/settings?tab=appearance']}>
+      <LocationProbe />
       <QueryClientProvider client={new QueryClient()}>
         <ThemeProvider>
           <AppearanceSettings subpage={subpage} />
@@ -96,6 +104,28 @@ describe('Appearance page search', () => {
     expect(field.value).toBe('')
     expect(screen.queryByRole('heading', { name: 'Window & layout' })).toBeNull()
     expect(screen.getByText('UI Scale')).toBeTruthy()
+  })
+
+  it('opens the folded Advanced list and flashes a hit that lives inside it', async () => {
+    const { container } = renderPage('general')
+    const field = screen.getByPlaceholderText('Search appearance…') as HTMLInputElement
+
+    fireEvent.change(field, { target: { value: 'backdrop' } })
+    fireEvent.click(screen.getByRole('button', { name: /Chat Backdrop/ }))
+
+    const details = container.querySelector('details')
+    const row = document.getElementById('setting-field-appearance.backdrop')
+
+    // Choosing a hit clears the query and deep-links to the row before it resolves.
+    expect(field.value).toBe('')
+
+    const destination = new URL(screen.getByTestId('location').textContent!, 'http://localhost')
+
+    expect(destination.searchParams.get('tab')).toBe('config:appearance')
+    expect(destination.searchParams.get('setting')).toBe('appearance.backdrop')
+
+    await waitFor(() => expect(row?.classList.contains('setting-field-highlight')).toBe(true))
+    expect(details?.open).toBe(true)
   })
 
   it('keeps redesign-only rows out of the classic shell', () => {
