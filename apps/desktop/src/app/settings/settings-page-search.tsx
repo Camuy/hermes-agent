@@ -52,6 +52,7 @@ export function SettingsPageSearchField({ className, onChange, placeholder, valu
         onChange={onChange}
         placeholder={placeholder}
         value={value}
+        variant="box"
       />
     </div>
   )
